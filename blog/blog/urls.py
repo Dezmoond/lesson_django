@@ -20,9 +20,15 @@ from django.conf.urls.static import static # Импортируем static
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    path('', include("postapp.urls", namespace='post')),
+    path('', include("postapp.urls", namespace='blog')),
+    path('users/', include("users.urls", namespace='users')),
 ]
 
 # Добавляем маршрут для обслуживания медиа-файлов ТОЛЬКО в режиме разработки
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+    # Добавляем debug toolbar URLs
+    import debug_toolbar
+    urlpatterns += [
+        path('__debug__/', include(debug_toolbar.urls)),
+    ]

@@ -1,5 +1,9 @@
 from django.db import models
 from django.utils.text import slugify
+from django.db.models import Q
+from datetime import date, datetime
+from django.core.cache import cache
+from django.utils.functional import cached_property
 
 # Категории событий
 class EventCategory(models.TextChoices):
@@ -19,6 +23,113 @@ class EventCategory(models.TextChoices):
     FAIRY_TALE = "музыкальная сказка для детей", "Музыкальная сказка для детей"
     SHOW = "шоу программа", "Шоу программа"
     DANCE = "танцы", "Танцы"
+
+# Категории новостей
+class NewsCategory(models.TextChoices):
+    GENERAL = "общие", "Общие новости"
+    CULTURE = "культура", "Культурные события"
+    MUSIC = "музыка", "Музыкальные новости"
+    THEATRE = "театр", "Театральные новости"
+    FESTIVAL = "фестивали", "Фестивали"
+    ANNOUNCEMENT = "анонсы", "Анонсы мероприятий"
+    INTERVIEW = "интервью", "Интервью"
+    REVIEW = "обзоры", "Обзоры"
+
+# Менеджер для Event
+class EventManager(models.Manager):
+    def upcoming(self):
+        """Возвращает предстоящие события"""
+        cache_key = f'events_upcoming_{date.today()}'
+        cached_result = cache.get(cache_key)
+        if cached_result is not None:
+            return cached_result
+        
+        today = date.today()
+        now = datetime.now().time()
+        result = self.select_related('venue', 'created_by').prefetch_related('ensembles').filter(
+            Q(date__gt=today) | (Q(date=today) & Q(time__gte=now))
+        ).order_by('date', 'time')
+        
+        # Кэшируем на 10 минут
+        cache.set(cache_key, result, 600)
+        return result
+    
+    def past(self):
+        """Возвращает прошедшие события"""
+        today = date.today()
+        now = datetime.now().time()
+        return self.select_related('venue', 'created_by').prefetch_related('ensembles').filter(
+            Q(date__lt=today) | (Q(date=today) & Q(time__lt=now))
+        ).order_by('-date', '-time')
+    
+    def today(self):
+        """Возвращает события на сегодня"""
+        today = date.today()
+        return self.select_related('venue', 'created_by').prefetch_related('ensembles').filter(date=today).order_by('time')
+    
+    def this_week(self):
+        """Возвращает события на текущую неделю"""
+        from datetime import timedelta
+        today = date.today()
+        week_end = today + timedelta(days=7)
+        return self.select_related('venue', 'created_by').prefetch_related('ensembles').filter(
+            date__gte=today,
+            date__lte=week_end
+        ).order_by('date', 'time')
+    
+    def by_category(self, category):
+        """Возвращает события по категории"""
+        return self.select_related('venue', 'created_by').prefetch_related('ensembles').filter(category=category).order_by('date', 'time')
+    
+    def by_venue(self, venue_id):
+        """Возвращает события по площадке"""
+        return self.select_related('venue', 'created_by').prefetch_related('ensembles').filter(venue_id=venue_id).order_by('date', 'time')
+    
+    def by_ensemble(self, ensemble_id):
+        """Возвращает события по коллективу"""
+        return self.select_related('venue', 'created_by').prefetch_related('ensembles').filter(ensembles__id=ensemble_id).order_by('date', 'time')
+    
+    def search(self, query):
+        """Поиск событий по названию и описанию"""
+        return self.select_related('venue', 'created_by').prefetch_related('ensembles').filter(
+            Q(name__icontains=query) | 
+            Q(description__icontains=query)
+        ).order_by('date', 'time')
+
+# Менеджер для News
+class NewsManager(models.Manager):
+    def published(self):
+        """Возвращает только опубликованные новости"""
+        cache_key = 'news_published'
+        cached_result = cache.get(cache_key)
+        if cached_result is not None:
+            return cached_result
+        
+        result = self.select_related('author').filter(is_published=True).order_by('-published_at')
+        
+        # Кэшируем на 15 минут
+        cache.set(cache_key, result, 900)
+        return result
+    
+    def by_category(self, category):
+        """Возвращает новости по категории"""
+        return self.select_related('author').published().filter(category=category)
+    
+    def recent(self, limit=5):
+        """Возвращает последние новости"""
+        return self.select_related('author').published()[:limit]
+    
+    def search(self, query):
+        """Поиск новостей по заголовку и содержанию"""
+        return self.select_related('author').published().filter(
+            Q(title__icontains=query) | 
+            Q(content__icontains=query) |
+            Q(excerpt__icontains=query)
+        )
+    
+    def by_author(self, author):
+        """Возвращает новости по автору"""
+        return self.select_related('author').published().filter(author=author)
 
 # Место проведения
 class Venue(models.Model):
@@ -62,9 +173,21 @@ class Event(models.Model):
     image = models.ImageField("Изображение", upload_to="events/", blank=True, null=True) # Добавил blank/null
     ensembles = models.ManyToManyField(Ensemble, verbose_name="Коллектив", blank=True) # Добавил blank=True
     venue = models.ForeignKey(Venue, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Место проведения") # Добавил blank=True
+    
+    # Связь с пользователем, создавшим событие
+    created_by = models.ForeignKey(
+        'users.CustomUser',
+        on_delete=models.CASCADE,
+        verbose_name="Создатель события",
+        null=True,
+        blank=True
+    )
 
     # НОВОЕ ПОЛЕ: slug
     slug = models.SlugField(unique=True, max_length=255, blank=True) # Добавляем slug
+
+    # Менеджер
+    objects = EventManager()
 
     class Meta:
         verbose_name = "Событие"
@@ -91,3 +214,81 @@ class Event(models.Model):
                 self.slug = f"{original_slug}-{counter}"
                 counter += 1
         super().save(*args, **kwargs)
+
+    @cached_property
+    def is_upcoming(self):
+        """Проверяет, является ли событие предстоящим"""
+        today = date.today()
+        now = datetime.now().time()
+        return (self.date > today) or (self.date == today and self.time >= now)
+    
+    @cached_property
+    def is_today(self):
+        """Проверяет, происходит ли событие сегодня"""
+        return self.date == date.today()
+    
+    @cached_property
+    def is_past(self):
+        """Проверяет, является ли событие прошедшим"""
+        today = date.today()
+        now = datetime.now().time()
+        return (self.date < today) or (self.date == today and self.time < now)
+
+# Новостная модель
+class News(models.Model):
+    title = models.CharField("Заголовок новости", max_length=255)
+    slug = models.SlugField(unique=True, max_length=255, blank=True)
+    category = models.CharField(
+        "Категория",
+        max_length=20,
+        choices=NewsCategory.choices,
+        default=NewsCategory.GENERAL
+    )
+    content = models.TextField("Содержание новости")
+    excerpt = models.TextField("Краткое описание", max_length=500, blank=True)
+    image = models.ImageField("Изображение", upload_to="news/", blank=True, null=True)
+    author = models.ForeignKey(
+        'users.CustomUser',
+        on_delete=models.CASCADE,
+        verbose_name="Автор",
+        null=True,
+        blank=True
+    )
+    is_published = models.BooleanField("Опубликовано", default=True)
+    created_at = models.DateTimeField("Дата создания", auto_now_add=True)
+    updated_at = models.DateTimeField("Дата обновления", auto_now=True)
+    published_at = models.DateTimeField("Дата публикации", auto_now_add=True)
+
+    # Менеджер
+    objects = NewsManager()
+
+    class Meta:
+        verbose_name = "Новость"
+        verbose_name_plural = "Новости"
+        ordering = ['-published_at', '-created_at']
+
+    def __str__(self):
+        return self.title
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            base_slug = slugify(self.title)
+            self.slug = base_slug
+            original_slug = self.slug
+            counter = 1
+            while News.objects.filter(slug=self.slug).exists():
+                self.slug = f"{original_slug}-{counter}"
+                counter += 1
+        super().save(*args, **kwargs)
+
+    def get_absolute_url(self):
+        from django.urls import reverse
+        return reverse('blog:news_detail', kwargs={'slug': self.slug})
+    
+    @cached_property
+    def reading_time(self):
+        """Примерное время чтения новости (в минутах)"""
+        words_per_minute = 200
+        word_count = len(self.content.split())
+        minutes = max(1, word_count // words_per_minute)
+        return minutes

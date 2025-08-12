@@ -59,9 +59,10 @@
                         </div>
                         <div class="mb-3">
                             <label for="ensembles" class="form-label">Коллективы:</label>
-                            <select multiple class="form-select" id="ensembles" name="ensembles">
+                            <select class="form-select" id="ensemble" name="ensemble">
+                                <option value="">Все коллективы</option>
                                 {% for ensemble in all_ensembles %}
-                                    <option value="{{ ensemble.name }}" {% if ensemble.name in selected_ensembles %}selected{% endif %}>{{ ensemble.name }}</option>
+                                    <option value="{{ ensemble.id }}" {% if ensemble.id|stringformat:"s" == selected_ensemble_id %}selected{% endif %}>{{ ensemble.name }}</option>
                                 {% endfor %}
                             </select>
                         </div>
@@ -71,7 +72,7 @@
                             <select class="form-select" id="venue" name="venue">
                                 <option value="">Все площадки</option> {# Опция для сброса фильтра по площадкам #}
                                 {% for venue in all_venues %}
-                                    <option value="{{ venue.name }}" {% if venue.name == selected_venue %}selected{% endif %}>{{ venue.name }}</option>
+                                    <option value="{{ venue.id }}" {% if venue.id|stringformat:"s" == selected_venue_id %}selected{% endif %}>{{ venue.name }}</option>
                                 {% endfor %}
                             </select>
                         </div>

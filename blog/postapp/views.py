@@ -1,10 +1,11 @@
 from django.shortcuts import render, redirect, reverse
 from django.views.generic import TemplateView, ListView, CreateView, DetailView, FormView
+from django.contrib.auth.mixins import LoginRequiredMixin
 
 from django.db.models import Q
 from datetime import date, datetime
 from django.contrib import messages
-from .models import Event, EventCategory, Ensemble, Venue
+from .models import Event, EventCategory, Ensemble, Venue, News
 
 from .forms import EventForm, ContactForm
 
@@ -18,11 +19,14 @@ class IndexView(TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        # Здесь вы можете добавить любой динамический контент для главной страницы, если понадобится
-        # Например, последние 3 мероприятия
-        context['latest_events'] = Event.objects.filter(
+        # Последние 3 мероприятия с оптимизацией запросов
+        context['latest_events'] = Event.objects.select_related('venue', 'created_by').prefetch_related('ensembles').filter(
             Q(date__gt=date.today()) | (Q(date=date.today()) & Q(time__gte=datetime.now().time()))
         ).order_by('date', 'time')[:3]
+        
+        # Последние 5 опубликованных новостей с оптимизацией запросов
+        context['latest_news'] = News.objects.select_related('author').filter(is_published=True).order_by('-published_at')[:5]
+        
         return context
 
 
@@ -35,7 +39,7 @@ class EventsView(ListView):
     paginate_by = 10
 
     def get_queryset(self):
-        queryset = super().get_queryset()
+        queryset = super().get_queryset().select_related('venue', 'created_by').prefetch_related('ensembles')
         today = date.today()
         now = datetime.now().time()
 
@@ -89,9 +93,12 @@ class EventDetailView(DetailView):
     slug_field = 'slug'  # Используем поле slug для поиска
     slug_url_kwarg = 'slug'  # Имя параметра в URL
 
+    def get_queryset(self):
+        return super().get_queryset().select_related('venue', 'created_by').prefetch_related('ensembles')
+
 
 # Страница с прошедшими мероприятиями (archive.html)
-class ArchiveView(ListView):
+class ArchiveView(LoginRequiredMixin, ListView):
     model = Event
     template_name = 'postapp/archive.html'
     context_object_name = 'events'
@@ -99,10 +106,14 @@ class ArchiveView(ListView):
     paginate_by = 10
 
     def get_queryset(self):
-        queryset = super().get_queryset()
+        queryset = super().get_queryset().select_related('venue', 'created_by').prefetch_related('ensembles')
         today = date.today()
         now = datetime.now().time()
 
+        # Фильтруем только события текущего пользователя
+        queryset = queryset.filter(created_by=self.request.user)
+        
+        # Фильтруем только прошедшие события
         queryset = queryset.filter(Q(date__lt=today) | (Q(date=today) & Q(time__lt=now)))
 
         category_filter = self.request.GET.get('category')
@@ -139,7 +150,7 @@ class ArchiveView(ListView):
 
 
 # Страница для создания нового мероприятия
-class CreateEventView(CreateView):
+class CreateEventView(LoginRequiredMixin, CreateView):
     model = Event
     form_class = EventForm  # Используем ранее определенную форму
     template_name = 'postapp/create.html'
@@ -147,6 +158,11 @@ class CreateEventView(CreateView):
     def get_success_url(self):
         # Перенаправляем на страницу со списком предстоящих мероприятий после успешного создания
         return reverse('blog:events')
+    
+    def form_valid(self, form):
+        # Автоматически устанавливаем создателя события
+        form.instance.created_by = self.request.user
+        return super().form_valid(form)
 
 
 class ContactView(FormView):
@@ -192,3 +208,44 @@ class EnsembleListView(ListView):
     context_object_name = 'ensembles'  # Переменная для доступа к списку коллективов в шаблоне
     ordering = ['name']  # Сортировка по имени
     paginate_by = 10
+
+# =========================================================
+# 3. Новостные views
+# =========================================================
+
+class NewsListView(ListView):
+    model = News
+    template_name = 'postapp/news_list.html'
+    context_object_name = 'news_list'
+    ordering = ['-published_at']
+    paginate_by = 8
+    
+    def get_queryset(self):
+        queryset = super().get_queryset().select_related('author')
+        # Показываем только опубликованные новости
+        queryset = queryset.filter(is_published=True)
+        
+        # Фильтр по категории
+        category_filter = self.request.GET.get('category')
+        if category_filter and category_filter != 'all':
+            queryset = queryset.filter(category=category_filter)
+            
+        return queryset
+    
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        from .models import NewsCategory
+        context['categories'] = NewsCategory.choices
+        context['selected_category'] = self.request.GET.get('category', 'all')
+        return context
+
+class NewsDetailView(DetailView):
+    model = News
+    template_name = 'postapp/news_detail.html'
+    context_object_name = 'news'
+    slug_field = 'slug'
+    slug_url_kwarg = 'slug'
+    
+    def get_queryset(self):
+        # Показываем только опубликованные новости с оптимизацией запросов
+        return News.objects.select_related('author').filter(is_published=True)
