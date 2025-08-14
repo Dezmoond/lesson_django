@@ -22,6 +22,7 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('', include("postapp.urls", namespace='blog')),
     path('users/', include("users.urls", namespace='users')),
+    path('api/', include("api.urls")),
 ]
 
 # Добавляем маршрут для обслуживания медиа-файлов ТОЛЬКО в режиме разработки

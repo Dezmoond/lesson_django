@@ -1,6 +1,7 @@
 from django.shortcuts import render, redirect, reverse
 from django.views.generic import TemplateView, ListView, CreateView, DetailView, FormView
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.views.decorators.csrf import csrf_exempt
 
 from django.db.models import Q
 from datetime import date, datetime
@@ -249,3 +250,12 @@ class NewsDetailView(DetailView):
     def get_queryset(self):
         # Показываем только опубликованные новости с оптимизацией запросов
         return News.objects.select_related('author').filter(is_published=True)
+
+
+# =========================================================
+# 4. API Demo View
+# =========================================================
+
+def api_demo(request):
+    """Демо страница для API"""
+    return render(request, 'postapp/api_demo.html')

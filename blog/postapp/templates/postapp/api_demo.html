@@ -1,0 +1,327 @@
+{% extends 'postapp/base.html' %}
+{% load static %}
+
+{% block title %}API Демо{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/api-styles.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="api-container">
+    <h1>API Демонстрация</h1>
+    <p>Эта страница демонстрирует работу Django REST Framework API</p>
+
+    <!-- Навигация по API -->
+    <nav class="api-nav">
+        <ul>
+            <li><a href="#events" class="active" onclick="showSection('events')">События</a></li>
+            <li><a href="#news" onclick="showSection('news')">Новости</a></li>
+            <li><a href="#venues" onclick="showSection('venues')">Площадки</a></li>
+            <li><a href="#ensembles" onclick="showSection('ensembles')">Коллективы</a></li>
+            <li><a href="#create" onclick="showSection('create')">Создать</a></li>
+        </ul>
+    </nav>
+
+    <!-- Секция событий -->
+    <section id="events-section" class="api-section">
+        <h2>События</h2>
+        
+        <!-- Фильтры -->
+        <div class="api-filters">
+            <h4>Фильтры</h4>
+            <div class="filter-row">
+                <div class="filter-group">
+                    <label for="category-filter">Категория:</label>
+                    <select id="category-filter">
+                        <option value="">Все категории</option>
+                        <option value="концерт">Концерт</option>
+                        <option value="спектакль">Спектакль</option>
+                        <option value="опера">Опера</option>
+                        <option value="форум">Форум</option>
+                    </select>
+                </div>
+                <div class="filter-group">
+                    <label for="date-filter">Дата:</label>
+                    <input type="date" id="date-filter">
+                </div>
+                <div class="filter-actions">
+                    <button class="apply" onclick="applyEventFilters()">Применить</button>
+                    <button class="clear" onclick="clearEventFilters()">Очистить</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Кнопки для разных типов событий -->
+        <div style="margin-bottom: 20px;">
+            <button onclick="loadEvents('upcoming')" class="btn btn-primary">Предстоящие</button>
+            <button onclick="loadEvents('today')" class="btn btn-secondary">Сегодня</button>
+            <button onclick="loadEvents('this_week')" class="btn btn-secondary">На неделе</button>
+            <button onclick="loadEvents('past')" class="btn btn-secondary">Прошедшие</button>
+        </div>
+
+        <!-- Контейнер для событий -->
+        <div id="events-container" class="loading">Загрузка событий...</div>
+    </section>
+
+    <!-- Секция новостей -->
+    <section id="news-section" class="api-section" style="display: none;">
+        <h2>Новости</h2>
+        
+        <div style="margin-bottom: 20px;">
+            <button onclick="loadNews(5)" class="btn btn-primary">Последние 5</button>
+            <button onclick="loadNews(10)" class="btn btn-secondary">Последние 10</button>
+            <button onclick="loadPublishedNews()" class="btn btn-secondary">Опубликованные</button>
+        </div>
+
+        <div id="news-container" class="loading">Загрузка новостей...</div>
+    </section>
+
+    <!-- Секция площадок -->
+    <section id="venues-section" class="api-section" style="display: none;">
+        <h2>Площадки</h2>
+        <div id="venues-container" class="loading">Загрузка площадок...</div>
+    </section>
+
+    <!-- Секция коллективов -->
+    <section id="ensembles-section" class="api-section" style="display: none;">
+        <h2>Коллективы</h2>
+        <div id="ensembles-container" class="loading">Загрузка коллективов...</div>
+    </section>
+
+    <!-- Секция создания -->
+    <section id="create-section" class="api-section" style="display: none;">
+        <h2>Создать новое событие</h2>
+        <div id="create-form-container"></div>
+    </section>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/api-client.js' %}"></script>
+<script>
+// Функции для работы с API
+
+function showSection(sectionName) {
+    // Скрываем все секции
+    document.querySelectorAll('.api-section').forEach(section => {
+        section.style.display = 'none';
+    });
+    
+    // Показываем нужную секцию
+    document.getElementById(sectionName + '-section').style.display = 'block';
+    
+    // Обновляем активную ссылку
+    document.querySelectorAll('.api-nav a').forEach(link => {
+        link.classList.remove('active');
+    });
+    event.target.classList.add('active');
+    
+    // Загружаем данные для секции
+    switch(sectionName) {
+        case 'events':
+            loadEvents('upcoming');
+            break;
+        case 'news':
+            loadNews(5);
+            break;
+        case 'venues':
+            loadVenues();
+            break;
+        case 'ensembles':
+            loadEnsembles();
+            break;
+        case 'create':
+            ApiUtils.createEventForm('create-form-container');
+            break;
+    }
+}
+
+async function loadEvents(type = 'upcoming') {
+    const container = document.getElementById('events-container');
+    container.innerHTML = '<div class="loading">Загрузка событий...</div>';
+    
+    try {
+        let events;
+        switch(type) {
+            case 'upcoming':
+                events = await window.apiClient.getUpcomingEvents();
+                break;
+            case 'today':
+                events = await window.apiClient.getTodayEvents();
+                break;
+            case 'this_week':
+                events = await window.apiClient.getThisWeekEvents();
+                break;
+            case 'past':
+                events = await window.apiClient.request('events/past/');
+                break;
+            default:
+                events = await window.apiClient.getEvents();
+        }
+        
+        if (events.results && events.results.length > 0) {
+            container.innerHTML = events.results.map(event => `
+                <div class="event-card">
+                    <h3>${event.name}</h3>
+                    <p><strong>Дата:</strong> ${event.date}</p>
+                    <p><strong>Время:</strong> ${event.time}</p>
+                    <p><strong>Категория:</strong> ${event.category}</p>
+                    <p><strong>Цена:</strong> ${event.price}</p>
+                    <p>${event.description}</p>
+                    ${event.venue ? `<p><strong>Место:</strong> ${event.venue.name}</p>` : ''}
+                    ${event.ensembles && event.ensembles.length > 0 ? 
+                        `<p><strong>Коллективы:</strong> ${event.ensembles.map(e => e.name).join(', ')}</p>` : ''}
+                </div>
+            `).join('');
+        } else {
+            container.innerHTML = '<p>События не найдены</p>';
+        }
+    } catch (error) {
+        container.innerHTML = '<div class="error-message">Ошибка загрузки событий</div>';
+    }
+}
+
+async function loadNews(limit = 5) {
+    const container = document.getElementById('news-container');
+    container.innerHTML = '<div class="loading">Загрузка новостей...</div>';
+    
+    try {
+        const news = await window.apiClient.getRecentNews(limit);
+        
+        if (news.results && news.results.length > 0) {
+            container.innerHTML = news.results.map(item => `
+                <div class="news-card">
+                    <h3>${item.title}</h3>
+                    <p><strong>Категория:</strong> ${item.category}</p>
+                    <p>${item.excerpt || item.content.substring(0, 200)}...</p>
+                    <p><small>Опубликовано: ${new Date(item.published_at).toLocaleDateString('ru-RU')}</small></p>
+                </div>
+            `).join('');
+        } else {
+            container.innerHTML = '<p>Новости не найдены</p>';
+        }
+    } catch (error) {
+        container.innerHTML = '<div class="error-message">Ошибка загрузки новостей</div>';
+    }
+}
+
+async function loadPublishedNews() {
+    const container = document.getElementById('news-container');
+    container.innerHTML = '<div class="loading">Загрузка новостей...</div>';
+    
+    try {
+        const news = await window.apiClient.getPublishedNews();
+        
+        if (news.results && news.results.length > 0) {
+            container.innerHTML = news.results.map(item => `
+                <div class="news-card">
+                    <h3>${item.title}</h3>
+                    <p><strong>Категория:</strong> ${item.category}</p>
+                    <p>${item.excerpt || item.content.substring(0, 200)}...</p>
+                    <p><small>Опубликовано: ${new Date(item.published_at).toLocaleDateString('ru-RU')}</small></p>
+                </div>
+            `).join('');
+        } else {
+            container.innerHTML = '<p>Новости не найдены</p>';
+        }
+    } catch (error) {
+        container.innerHTML = '<div class="error-message">Ошибка загрузки новостей</div>';
+    }
+}
+
+async function loadVenues() {
+    const container = document.getElementById('venues-container');
+    container.innerHTML = '<div class="loading">Загрузка площадок...</div>';
+    
+    try {
+        const venues = await window.apiClient.getVenues();
+        
+        if (venues.results && venues.results.length > 0) {
+            container.innerHTML = venues.results.map(venue => `
+                <div class="event-card">
+                    <h3>${venue.name}</h3>
+                    <p><strong>Адрес:</strong> ${venue.address}</p>
+                    <p>${venue.description || 'Описание отсутствует'}</p>
+                </div>
+            `).join('');
+        } else {
+            container.innerHTML = '<p>Площадки не найдены</p>';
+        }
+    } catch (error) {
+        container.innerHTML = '<div class="error-message">Ошибка загрузки площадок</div>';
+    }
+}
+
+async function loadEnsembles() {
+    const container = document.getElementById('ensembles-container');
+    container.innerHTML = '<div class="loading">Загрузка коллективов...</div>';
+    
+    try {
+        const ensembles = await window.apiClient.getEnsembles();
+        
+        if (ensembles.results && ensembles.results.length > 0) {
+            container.innerHTML = ensembles.results.map(ensemble => `
+                <div class="event-card">
+                    <h3>${ensemble.name}</h3>
+                    <p>${ensemble.description || 'Описание отсутствует'}</p>
+                </div>
+            `).join('');
+        } else {
+            container.innerHTML = '<p>Коллективы не найдены</p>';
+        }
+    } catch (error) {
+        container.innerHTML = '<div class="error-message">Ошибка загрузки коллективов</div>';
+    }
+}
+
+function applyEventFilters() {
+    const category = document.getElementById('category-filter').value;
+    const date = document.getElementById('date-filter').value;
+    
+    const params = {};
+    if (category) params.category = category;
+    if (date) params.date = date;
+    
+    loadFilteredEvents(params);
+}
+
+function clearEventFilters() {
+    document.getElementById('category-filter').value = '';
+    document.getElementById('date-filter').value = '';
+    loadEvents('upcoming');
+}
+
+async function loadFilteredEvents(params) {
+    const container = document.getElementById('events-container');
+    container.innerHTML = '<div class="loading">Загрузка событий...</div>';
+    
+    try {
+        const events = await window.apiClient.getEvents(params);
+        
+        if (events.results && events.results.length > 0) {
+            container.innerHTML = events.results.map(event => `
+                <div class="event-card">
+                    <h3>${event.name}</h3>
+                    <p><strong>Дата:</strong> ${event.date}</p>
+                    <p><strong>Время:</strong> ${event.time}</p>
+                    <p><strong>Категория:</strong> ${event.category}</p>
+                    <p><strong>Цена:</strong> ${event.price}</p>
+                    <p>${event.description}</p>
+                    ${event.venue ? `<p><strong>Место:</strong> ${event.venue.name}</p>` : ''}
+                </div>
+            `).join('');
+        } else {
+            container.innerHTML = '<p>События не найдены</p>';
+        }
+    } catch (error) {
+        container.innerHTML = '<div class="error-message">Ошибка загрузки событий</div>';
+    }
+}
+
+// Загружаем события при загрузке страницы
+document.addEventListener('DOMContentLoaded', function() {
+    loadEvents('upcoming');
+});
+</script>
+{% endblock %}
