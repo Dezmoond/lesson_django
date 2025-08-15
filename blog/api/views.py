@@ -8,12 +8,17 @@ from .serializers import (
     EventSerializer, NewsSerializer, VenueSerializer, 
     EnsembleSerializer, CustomUserSerializer
 )
+from .permissions import (
+    IsEventOwnerOrReadOnly, IsNewsAuthorOrReadOnly, 
+    IsAuthenticatedOrReadOnlyForVenues, IsAuthenticatedOrReadOnlyForEnsembles,
+    UserProfilePermission, CanPublishNews
+)
 
 
 class EventViewSet(viewsets.ModelViewSet):
     queryset = Event.objects.all()
     serializer_class = EventSerializer
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    permission_classes = [IsEventOwnerOrReadOnly]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['category', 'venue', 'date']
     search_fields = ['name', 'description']
@@ -56,7 +61,7 @@ class EventViewSet(viewsets.ModelViewSet):
 class NewsViewSet(viewsets.ModelViewSet):
     queryset = News.objects.all()
     serializer_class = NewsSerializer
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    permission_classes = [CanPublishNews]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['category', 'is_published', 'author']
     search_fields = ['title', 'content', 'excerpt']
@@ -86,7 +91,7 @@ class NewsViewSet(viewsets.ModelViewSet):
 class VenueViewSet(viewsets.ModelViewSet):
     queryset = Venue.objects.all()
     serializer_class = VenueSerializer
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    permission_classes = [IsAuthenticatedOrReadOnlyForVenues]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['name', 'description', 'address']
     ordering_fields = ['name']
@@ -96,7 +101,7 @@ class VenueViewSet(viewsets.ModelViewSet):
 class EnsembleViewSet(viewsets.ModelViewSet):
     queryset = Ensemble.objects.all()
     serializer_class = EnsembleSerializer
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    permission_classes = [IsAuthenticatedOrReadOnlyForEnsembles]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['name', 'description']
     ordering_fields = ['name']
@@ -106,7 +111,7 @@ class EnsembleViewSet(viewsets.ModelViewSet):
 class CustomUserViewSet(viewsets.ModelViewSet):
     queryset = CustomUser.objects.all()
     serializer_class = CustomUserSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [UserProfilePermission]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['username', 'first_name', 'last_name', 'email']
     ordering_fields = ['username', 'date_joined']

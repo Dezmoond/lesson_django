@@ -1,0 +1,254 @@
+{% extends 'postapp/base.html' %}
+{% load static %}
+
+{% block title %}Управление токенами API{% endblock %}
+
+{% block extra_css %}
+<style>
+    .token-container {
+        max-width: 800px;
+        margin: 0 auto;
+        padding: 20px;
+    }
+    
+    .token-card {
+        background: #fff;
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        padding: 25px;
+        margin-bottom: 20px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    
+    .token-display {
+        background: #f8f9fa;
+        border: 1px solid #dee2e6;
+        border-radius: 4px;
+        padding: 15px;
+        font-family: 'Courier New', monospace;
+        word-break: break-all;
+        margin: 15px 0;
+    }
+    
+    .token-info {
+        background: #e9ecef;
+        border-radius: 4px;
+        padding: 10px;
+        margin: 10px 0;
+    }
+    
+    .btn-group {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-top: 20px;
+    }
+    
+    .alert {
+        margin-bottom: 20px;
+    }
+    
+    .copy-btn {
+        background: #6c757d;
+        border: none;
+        color: white;
+        padding: 5px 10px;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 12px;
+    }
+    
+    .copy-btn:hover {
+        background: #5a6268;
+    }
+    
+    .api-example {
+        background: #f8f9fa;
+        border: 1px solid #dee2e6;
+        border-radius: 4px;
+        padding: 15px;
+        margin: 15px 0;
+        font-family: 'Courier New', monospace;
+        font-size: 14px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="token-container">
+    <h1 class="mb-4">Управление токенами API</h1>
+    
+    <div class="alert alert-info">
+        <h5>Что такое токен API?</h5>
+        <p>Токен API - это ключ авторизации, который позволяет вам получать доступ к API нашего сайта. 
+        Используйте токен в заголовке <code>Authorization: Token YOUR_TOKEN</code> для авторизованных запросов.</p>
+    </div>
+
+    <div class="token-card">
+        <h3>Текущий токен</h3>
+        
+        {% if token_exists %}
+            <div class="token-info">
+                <strong>Статус:</strong> <span class="text-success">Активен</span><br>
+                <strong>Создан:</strong> {{ token_created|date:"d.m.Y H:i" }}
+            </div>
+            
+            <div class="token-display" id="tokenDisplay">
+                {{ token_key }}
+                <button class="copy-btn" onclick="copyToken()">Копировать</button>
+            </div>
+            
+            <div class="btn-group">
+                <button class="btn btn-warning" onclick="refreshToken()">Обновить токен</button>
+                <button class="btn btn-danger" onclick="deleteToken()">Удалить токен</button>
+            </div>
+        {% else %}
+            <div class="alert alert-warning">
+                <strong>Токен не найден!</strong> Создайте новый токен для доступа к API.
+            </div>
+            
+            <div class="btn-group">
+                <button class="btn btn-primary" onclick="createToken()">Создать токен</button>
+            </div>
+        {% endif %}
+    </div>
+
+    <div class="token-card">
+        <h3>Примеры использования API</h3>
+        
+        <h5>1. Получение списка событий</h5>
+        <div class="api-example">
+curl -H "Authorization: Token {{ token_key|default:'YOUR_TOKEN' }}" \
+     http://127.0.0.1:8000/api/events/
+        </div>
+        
+        <h5>2. Создание нового события</h5>
+        <div class="api-example">
+curl -X POST \
+     -H "Authorization: Token {{ token_key|default:'YOUR_TOKEN' }}" \
+     -H "Content-Type: application/json" \
+     -d '{"name":"Новое событие","description":"Описание","date":"2024-12-25"}' \
+     http://127.0.0.1:8000/api/events/
+        </div>
+        
+        <h5>3. Получение информации о пользователе</h5>
+        <div class="api-example">
+curl -H "Authorization: Token {{ token_key|default:'YOUR_TOKEN' }}" \
+     http://127.0.0.1:8000/api/users/me/
+        </div>
+    </div>
+
+    <div class="token-card">
+        <h3>Доступные API эндпоинты</h3>
+        <ul>
+            <li><strong>GET /api/events/</strong> - Список всех событий</li>
+            <li><strong>GET /api/events/upcoming/</strong> - Предстоящие события</li>
+            <li><strong>GET /api/events/today/</strong> - События на сегодня</li>
+            <li><strong>GET /api/news/</strong> - Список всех новостей</li>
+            <li><strong>GET /api/news/published/</strong> - Опубликованные новости</li>
+            <li><strong>GET /api/venues/</strong> - Список площадок</li>
+            <li><strong>GET /api/ensembles/</strong> - Список коллективов</li>
+            <li><strong>GET /api/users/me/</strong> - Информация о текущем пользователе</li>
+        </ul>
+    </div>
+</div>
+
+<div id="messageContainer"></div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function showMessage(message, type = 'success') {
+    const container = document.getElementById('messageContainer');
+    const alertDiv = document.createElement('div');
+    alertDiv.className = `alert alert-${type} alert-dismissible fade show`;
+    alertDiv.innerHTML = `
+        ${message}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    `;
+    container.appendChild(alertDiv);
+    
+    // Автоматически скрыть через 5 секунд
+    setTimeout(() => {
+        const bsAlert = new bootstrap.Alert(alertDiv);
+        bsAlert.close();
+    }, 5000);
+}
+
+function copyToken() {
+    const token = document.getElementById('tokenDisplay').textContent.trim();
+    navigator.clipboard.writeText(token).then(() => {
+        showMessage('Токен скопирован в буфер обмена!');
+    }).catch(() => {
+        showMessage('Ошибка при копировании токена', 'danger');
+    });
+}
+
+function createToken() {
+    fetch('{% url "blog:create_token" %}', {
+        method: 'POST',
+        headers: {
+            'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value,
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            showMessage(data.message);
+            setTimeout(() => location.reload(), 1000);
+        } else {
+            showMessage(data.error, 'danger');
+        }
+    })
+    .catch(error => {
+        showMessage('Ошибка при создании токена: ' + error, 'danger');
+    });
+}
+
+function refreshToken() {
+    if (confirm('Вы уверены, что хотите обновить токен? Старый токен будет удален.')) {
+        fetch('{% url "blog:refresh_token" %}', {
+            method: 'POST',
+            headers: {
+                'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value,
+            }
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                showMessage(data.message);
+                setTimeout(() => location.reload(), 1000);
+            } else {
+                showMessage(data.error, 'danger');
+            }
+        })
+        .catch(error => {
+            showMessage('Ошибка при обновлении токена: ' + error, 'danger');
+        });
+    }
+}
+
+function deleteToken() {
+    if (confirm('Вы уверены, что хотите удалить токен? Это действие нельзя отменить.')) {
+        fetch('{% url "blog:delete_token" %}', {
+            method: 'DELETE',
+            headers: {
+                'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value,
+            }
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                showMessage(data.message);
+                setTimeout(() => location.reload(), 1000);
+            } else {
+                showMessage(data.error, 'danger');
+            }
+        })
+        .catch(error => {
+            showMessage('Ошибка при удалении токена: ' + error, 'danger');
+        });
+    }
+}
+</script>
+{% endblock %}

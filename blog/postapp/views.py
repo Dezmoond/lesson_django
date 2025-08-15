@@ -10,6 +10,13 @@ from .models import Event, EventCategory, Ensemble, Venue, News
 
 from .forms import EventForm, ContactForm
 
+from django.contrib.auth.decorators import login_required
+from rest_framework.authtoken.models import Token
+from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_http_methods
+import json
+
 # =========================================================
 # 1. Class-Based Views для существующих страниц
 # =========================================================
@@ -259,3 +266,90 @@ class NewsDetailView(DetailView):
 def api_demo(request):
     """Демо страница для API"""
     return render(request, 'postapp/api_demo.html')
+
+
+@login_required
+def token_management(request):
+    """Страница управления токенами авторизации"""
+    try:
+        token = Token.objects.get(user=request.user)
+        token_exists = True
+        token_key = token.key
+        token_created = token.created
+    except Token.DoesNotExist:
+        token_exists = False
+        token_key = None
+        token_created = None
+    
+    context = {
+        'token_exists': token_exists,
+        'token_key': token_key,
+        'token_created': token_created,
+    }
+    
+    return render(request, 'postapp/token_management.html', context)
+
+
+@login_required
+@require_http_methods(["POST"])
+def create_token(request):
+    """Создать новый токен для пользователя"""
+    try:
+        # Удаляем старый токен если есть
+        Token.objects.filter(user=request.user).delete()
+        
+        # Создаем новый токен
+        token = Token.objects.create(user=request.user)
+        
+        return JsonResponse({
+            'success': True,
+            'token': token.key,
+            'created': token.created.isoformat(),
+            'message': 'Токен успешно создан'
+        })
+    except Exception as e:
+        return JsonResponse({
+            'success': False,
+            'error': str(e)
+        }, status=500)
+
+
+@login_required
+@require_http_methods(["DELETE"])
+def delete_token(request):
+    """Удалить токен пользователя"""
+    try:
+        Token.objects.filter(user=request.user).delete()
+        return JsonResponse({
+            'success': True,
+            'message': 'Токен успешно удален'
+        })
+    except Exception as e:
+        return JsonResponse({
+            'success': False,
+            'error': str(e)
+        }, status=500)
+
+
+@login_required
+@require_http_methods(["POST"])
+def refresh_token(request):
+    """Обновить токен пользователя"""
+    try:
+        # Удаляем старый токен
+        Token.objects.filter(user=request.user).delete()
+        
+        # Создаем новый токен
+        token = Token.objects.create(user=request.user)
+        
+        return JsonResponse({
+            'success': True,
+            'token': token.key,
+            'created': token.created.isoformat(),
+            'message': 'Токен успешно обновлен'
+        })
+    except Exception as e:
+        return JsonResponse({
+            'success': False,
+            'error': str(e)
+        }, status=500)
